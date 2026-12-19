@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COLORS, mat, environment, makePerson, makeLabel, walk, disposeGroup } from './common.js';
+import { COLORS, mat, environment, makePerson, makeLabel, walk, disposeGroup, SPEED_MULT } from './common.js';
 
 /*
  * Masjid al-Haram / Mataf, stylized.
@@ -16,9 +16,8 @@ const MATAF_R = 42;
 const MAQAM_ANGLE = Math.PI / 4; // in front of the Kaaba door (north-east face)
 const MAQAM_R = 17;
 const PRAYER_R = 21; // stand behind the Maqam
-const START_TOL = 0.09;
-// ?speed=5 speeds up auto-walk (handy for demos/testing)
-const AUTO_SPEED = 4 * (Number(new URLSearchParams(location.search).get('speed')) || 1); // radians either side of the Black Stone line
+const START_TOL = 0.09; // radians either side of the Black Stone line
+const AUTO_SPEED = 4 * SPEED_MULT;
 
 const toWorld = (theta, r, y = 0) => new THREE.Vector3(r * Math.cos(theta), y, -r * Math.sin(theta));
 const mapAngle = (p) => Math.atan2(-p.z, p.x);

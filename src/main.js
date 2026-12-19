@@ -3,10 +3,12 @@ import { Engine } from './scene/engine.js';
 import * as tawafScene from './scene/tawaf.js';
 import * as miqatScene from './scene/miqat.js';
 import * as overviewScene from './scene/overview.js';
+import * as saiScene from './scene/sai.js';
+import * as jamaratScene from './scene/jamarat.js';
 import { TAMATTU_STEPS, PLACES, RULINGS } from './data/tamattu-steps.js';
 import { LANGS, t, num, setLang, getLang, onLangChange, store } from './i18n/index.js';
 
-const SCENES = { tawaf: tawafScene, miqat: miqatScene };
+const SCENES = { tawaf: tawafScene, miqat: miqatScene, sai: saiScene, jamarat: jamaratScene, station: overviewScene };
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, children = []) => {
   const node = Object.assign(document.createElement(tag), props);

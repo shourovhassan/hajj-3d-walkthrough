@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { mat, environment, makePerson, makeLabel, walk, disposeGroup, COLORS } from './common.js';
+import { mat, environment, makePerson, makeLabel, walk, walkTo, disposeGroup, COLORS } from './common.js';
 import { PLACES } from '../data/tamattu-steps.js';
 
 /*
- * Simple look-around scene for steps whose interactive scene is not built yet.
- * Shows a few recognizable props per place so the trainee can relate it to real life.
+ * "Station" scene: a place (Mina, Arafah, Muzdalifah, Makkah ...) with recognizable props, where the
+ * trainee completes the step's task sequence (step.interaction.tasks) using the HUD task buttons.
+ * Some tasks have their own effect: change into/out of Ihram, sunset at Arafah, picking pebbles at
+ * Muzdalifah, dawn after Fajr.
  */
 
 function tents(group, rows, cols, color = 0xffffff, spacing = 7, origin = [-30, -30]) {
@@ -100,10 +102,6 @@ const BUILDERS = {
   muzdalifah: (g) => {
     hill(g, -50, -40, 18, 12);
     hill(g, 40, -60, 22, 16);
-    const pebbles = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.15, 0), mat(0x57534e), 300);
-    const m4 = new THREE.Matrix4();
-    for (let i = 0; i < 300; i++) pebbles.setMatrixAt(i, m4.makeTranslation((Math.random() - 0.5) * 30, 0.1, (Math.random() - 0.5) * 30));
-    g.add(pebbles);
     return [[{ bn: 'কংকর সংগ্রহ করুন', en: 'Collect pebbles', ar: 'التقط الحصى' }, new THREE.Vector3(0, 3, -4)]];
   },
   masa,
@@ -112,10 +110,16 @@ const BUILDERS = {
   miqat: () => [],
 };
 
-export function create({ engine, hud, t, step }) {
+
+// Steps where the trainee arrives already wearing Ihram.
+const IN_IHRAM = new Set(['halq-umrah', 'arafah', 'muzdalifah', 'qurbani', 'halq-hajj']);
+const PEBBLES_NEEDED = 7;
+
+export function create({ engine, hud, t, step, onComplete }) {
   const group = new THREE.Group();
   const night = step.place === 'muzdalifah';
   const env = environment(group, { sky: night ? 0x0b1026 : COLORS.sky, night });
+  const hemi = group.children.find((o) => o.isHemisphereLight);
   const labels = (BUILDERS[step.place] || (() => []))(group);
   labels.push([PLACES[step.place], new THREE.Vector3(0, 6, 8)]);
   labels.forEach(([txt, pos]) => {
@@ -123,35 +127,153 @@ export function create({ engine, hud, t, step }) {
     l.position.copy(pos);
     group.add(l);
   });
+  let stars = null;
   if (night) {
-    const stars = new THREE.Points(
+    stars = new THREE.Points(
       new THREE.BufferGeometry().setAttribute(
         'position',
         new THREE.Float32BufferAttribute(Array.from({ length: 1500 }, (_, i) => (i % 3 === 1 ? 60 + Math.random() * 150 : (Math.random() - 0.5) * 600)), 3)
       ),
-      new THREE.PointsMaterial({ color: 0xffffff, size: 0.8 })
+      new THREE.PointsMaterial({ color: 0xffffff, size: 0.8, transparent: true })
     );
     group.add(stars);
   }
 
-  const IN_IHRAM = new Set(['sai-umrah', 'halq-umrah', 'ihram-hajj', 'arafah', 'muzdalifah', 'rami-aqabah', 'qurbani']);
-  const player = makePerson({ ihram: IN_IHRAM.has(step.id) });
+  const player = makePerson({ ihram: IN_IHRAM.has(step.id), clothes: 0x2563eb });
   group.add(player);
+  const bubble = makeLabel('لَبَّيْكَ اللَّهُمَّ لَبَّيْكَ', { size: 0.9, color: '#065f46' });
+  bubble.position.y = 2.6;
+  bubble.visible = false;
+  player.add(bubble);
 
   engine.scene.background = env.sky;
   engine.scene.fog = new THREE.Fog(env.sky, 100, 400);
   engine.controls.target.set(0, 0, 0);
-  engine.camera.position.set(18, 12, 22);
+  engine.camera.position.set(14, 9, 18);
+
+  // ── sky animation (sunset at Arafah, dawn at Muzdalifah) ──
+  let skyAnim = null;
+  function animateSky(colors, seconds, sunY, light, then) {
+    const from = env.sky.clone();
+    const startY = env.sun.position.y;
+    const startI = env.sun.intensity;
+    let k = 0;
+    skyAnim = (dt) => {
+      k = Math.min(1, k + dt / seconds);
+      const seg = k * (colors.length - 1);
+      const i = Math.min(Math.floor(seg), colors.length - 2);
+      const a = i === 0 ? from : new THREE.Color(colors[i]);
+      env.sky.copy(a).lerp(new THREE.Color(colors[i + 1]), seg - i);
+      engine.scene.fog.color.copy(env.sky);
+      env.sun.position.y = THREE.MathUtils.lerp(startY, sunY, k);
+      env.sun.intensity = THREE.MathUtils.lerp(startI, light, k);
+      if (hemi) hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, light * 0.6 + 0.3, k);
+      if (stars) stars.material.opacity = 1 - k;
+      if (k >= 1) {
+        skyAnim = null;
+        then();
+      }
+    };
+  }
+
+  // ── pebbles at Muzdalifah ──
+  const pebbles = [];
+  let collecting = null;
+  if (step.interaction.tasks?.includes('collect-pebbles')) {
+    const geo = new THREE.IcosahedronGeometry(0.2, 0);
+    for (let i = 0; i < 24; i++) {
+      const p = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x78716c, emissive: 0x000000 }));
+      const a = Math.random() * Math.PI * 2;
+      const r = 3 + Math.random() * 12;
+      p.position.set(Math.cos(a) * r, 0.2, Math.sin(a) * r);
+      group.add(p);
+      pebbles.push(p);
+    }
+  }
+
+  // ── task sequence ──
+  const tasks = step.interaction.tasks || [];
+  const duaIndex = (id) => step.duas.findIndex((d) => d.id === id);
+  const effects = {
+    'ihram-clothes': (done) => (player.setIhram(true), done()),
+    niyyah: (done) => (hud.highlightDua(Math.max(0, duaIndex('niyyah-hajj'))), done()),
+    talbiyah: (done) => ((bubble.visible = true), hud.highlightDua(Math.max(0, duaIndex('talbiyah'))), done()),
+    'dua-qiblah': (done) => (hud.highlightDua(0), done()),
+    'change-clothes': (done) => ((bubble.visible = false), player.setIhram(false), done()),
+    haircut: (done) => (hud.toast('✂️'), done()),
+    'wait-sunset': (done) => animateSky([0xf59e0b, 0xea580c, 0x1e1b4b], 5, 3, 0.4, done),
+    'fajr-dua': (done) => animateSky([0x1e1b4b, 0xfca5a5, 0xbfe3f5], 4, 60, 1.8, done),
+    'collect-pebbles': (done) => {
+      collecting = { n: 0, done };
+      pebbles.forEach((p) => p.material.emissive.set(0x854d0e));
+      hud.setCounter(`🪨 ${hud.num(0)} / ${hud.num(PEBBLES_NEEDED)}`);
+      hud.hint(t({ bn: 'জ্বলজ্বলে কংকরগুলোর উপর দিয়ে হাঁটুন, ৭টি কুড়িয়ে নিন।', en: 'Walk over the glowing pebbles to pick up 7.', ar: 'امشِ فوق الحصى المضيئة لالتقاط ٧ حصيات.' }));
+      hud.setAutoWalk((on) => (state.auto = on));
+    },
+  };
+  const state = { idx: 0, busy: false, auto: false, done: !tasks.length };
+
+  const label = (id) => t(`task_${id}`);
+  const refresh = () =>
+    hud.setTasks(
+      tasks.map((id, i) => ({ id, label: label(id), done: i < state.idx, active: i === state.idx && !state.busy })),
+      (id) => {
+        if (tasks[state.idx] !== id || state.busy) return;
+        state.busy = true;
+        refresh();
+        (effects[id] || ((done) => done()))(() => {
+          state.busy = false;
+          state.idx++;
+          refresh();
+          if (state.idx >= tasks.length) {
+            state.done = true;
+            hud.setCounter('');
+            hud.hint(t({ bn: 'এই ধাপ সম্পন্ন! "সম্পন্ন · পরের ধাপ" চাপুন।', en: 'Step complete! Press "Done · Next step".', ar: 'اكتملت الخطوة! اضغط "تم · الخطوة التالية".' }));
+            onComplete();
+          } else hud.hint(label(tasks[state.idx]));
+        });
+      }
+    );
+  refresh();
   hud.setCounter('');
-  hud.hint(t('sceneSoon'));
+  hud.hint(tasks.length ? label(tasks[0]) : t('sceneSoon'));
+  if (!tasks.length) onComplete();
 
   return {
     group,
     update(dt) {
-      walk(engine, player, dt, 6);
+      skyAnim?.(dt);
+      let moved = walk(engine, player, dt, 6);
+      if (collecting) {
+        const left = pebbles.filter((p) => p.visible);
+        if (!moved && state.auto && left.length) {
+          const nearest = left.reduce((a, b) => (a.position.distanceTo(player.position) < b.position.distanceTo(player.position) ? a : b));
+          walkTo(player, nearest.position, dt, undefined, 0.1);
+        }
+        for (const p of left) {
+          if (p.position.distanceTo(new THREE.Vector3(player.position.x, 0.2, player.position.z)) < 1.1) {
+            p.visible = false;
+            collecting.n++;
+            hud.setCounter(`🪨 ${hud.num(collecting.n)} / ${hud.num(PEBBLES_NEEDED)}`);
+            if (collecting.n >= PEBBLES_NEEDED) {
+              const finish = collecting.done;
+              collecting = null;
+              hud.setAutoWalk(null);
+              hud.toast(t({ bn: '৭টি কংকর সংগ্রহ হয়েছে ✓', en: '7 pebbles collected ✓', ar: 'تم جمع ٧ حصيات ✓' }));
+              finish();
+              break;
+            }
+          }
+        }
+      }
       player.position.clampLength(0, 120);
       engine.follow(player.position);
+      bubble.position.y = 2.6 + Math.sin(performance.now() / 400) * 0.08;
     },
-    dispose: () => disposeGroup(group),
+    dispose() {
+      hud.setTasks([]);
+      hud.setAutoWalk(null);
+      disposeGroup(group);
+    },
   };
 }

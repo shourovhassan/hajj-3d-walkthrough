@@ -21,14 +21,27 @@ Tawaf for you. URL options: `?speed=5` (faster auto-walk), `?xr=1` (VR button).
 
 ## What is playable now
 
-| # | Step | 3D |
-|---|------|----|
-| 1 | Ihram for Umrah at the Miqat: ghusl → Ihram clothes → niyyah → Talbiyah | ✅ interactive |
-| 2 | Tawaf of Umrah: start at the Black Stone line, 7 counter-clockwise rounds, wrong-way warning, Yemeni-corner dua hint | ✅ interactive |
-| 3 | 2 rakah behind Maqam Ibrahim | ✅ interactive |
-| 4–14 | Sa'i, haircut, Hajj Ihram, Mina, Arafah, Muzdalifah, Jamarat, Qurbani, Tawaf al-Ifadah, Tashreeq, Farewell Tawaf | look-around scene + full guide text |
+All 15 Tamattu steps have a 3D scene. Each step's "Done" button unlocks once the trainee finishes it.
 
-Tawaf al-Ifadah and the Farewell Tawaf reuse the Tawaf scene.
+| # | Step | What the trainee does |
+|---|------|----|
+| 1 | Ihram for Umrah (Miqat) | ghusl → Ihram clothes → niyyah → Talbiyah |
+| 2 | Tawaf of Umrah | start at the Black Stone line, 7 counter-clockwise rounds; wrong-way warning, Yemeni-corner dua hint |
+| 3 | 2 rakah at Maqam Ibrahim | walk to the spot behind the Maqam |
+| 4 | Sa'i | Safa → Marwah 7 times, green-light zone (men jog) |
+| 5 | Haircut, leave Ihram | haircut → normal clothes |
+| 6 | Ihram for Hajj (8th) | ghusl → clothes → niyyah → Talbiyah → leave for Mina |
+| 7 | Arafah (9th) | Dhuhr+Asr → dua facing Qiblah → stay until sunset (sky animates) |
+| 8 | Muzdalifah | Maghrib+Isha → pick up 7 glowing pebbles → night → Fajr at dawn |
+| 9 | Jamrat al-'Aqabah (10th) | throw 7 pebbles at the big Jamrah |
+| 10 | Qurbani | confirm the sacrifice is done |
+| 11 | Haircut, first release | haircut → normal clothes |
+| 12 | Tawaf al-Ifadah | 7 rounds |
+| 13 | Sa'i of Hajj | 7 laps |
+| 14 | Days of Tashreeq | 7 pebbles each at small → middle → big, wrong-order warning |
+| 15 | Farewell Tawaf | 7 rounds |
+
+Every movement scene has an "Auto-walk" button.
 
 ## Structure
 
@@ -40,7 +53,9 @@ src/
   scene/common.js         shared props: sky/ground, stylized person, text labels, walking
   scene/miqat.js          Ihram scene
   scene/tawaf.js          Masjid al-Haram / Mataf, Tawaf round counting, Maqam Ibrahim
-  scene/overview.js       simple scenes for steps not yet interactive
+  scene/sai.js            Safa–Marwah walkway, lap counting, green-light zone
+  scene/jamarat.js        Jamarat bridge, pebble throwing, order check
+  scene/overview.js       "station" scenes (Makkah, Mina, Arafah, Muzdalifah) with task sequences
   main.js                 UI: step list, step panel, HUD, progress (saved in localStorage)
 ```
 
@@ -57,7 +72,6 @@ Add the code to `LANGS` in `src/i18n/index.js` (and to `RTL_LANGS` if needed), t
 
 ## Roadmap
 
-- Interactive Sa'i (Safa ↔ Marwah with green-light zone), Jamarat stoning, Arafah, Muzdalifah pebbles
 - Ihram restrictions quiz, recorded Arabic audio for duas
 - Qiran and Ifrad flows (reuse the same step data format)
 - WebXR / Meta Quest 3: controllers + teleport locomotion

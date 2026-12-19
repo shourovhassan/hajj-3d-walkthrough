@@ -108,3 +108,39 @@ export function disposeGroup(group) {
     });
   });
 }
+
+/** ?speed=5 speeds up auto-walk (handy for demos/testing). */
+export const SPEED_MULT = Number(new URLSearchParams(location.search).get('speed')) || 1;
+
+/** Step a person toward a point. Returns true once within `reach`. */
+export function walkTo(person, target, dt, speed = 4 * SPEED_MULT, reach = 0.4) {
+  const dir = new THREE.Vector3(target.x - person.position.x, 0, target.z - person.position.z);
+  const dist = dir.length();
+  if (dist <= reach) return true;
+  dir.normalize();
+  person.position.addScaledVector(dir, Math.min(speed * dt, dist));
+  person.rotation.y = Math.atan2(dir.x, dir.z);
+  return false;
+}
+
+/** Throwable pebble with a simple ballistic arc. Returns update(dt) -> true while flying. */
+export function throwPebble(group, from, to, onLand) {
+  const pebble = new THREE.Mesh(new THREE.IcosahedronGeometry(0.18, 0), mat(0x57534e));
+  pebble.position.copy(from);
+  group.add(pebble);
+  const T = 0.7;
+  let t = 0;
+  return (dt) => {
+    t += dt;
+    const k = Math.min(t / T, 1);
+    pebble.position.lerpVectors(from, to, k);
+    pebble.position.y += Math.sin(k * Math.PI) * 3;
+    if (k >= 1) {
+      group.remove(pebble);
+      pebble.geometry.dispose();
+      onLand?.();
+      return false;
+    }
+    return true;
+  };
+}
