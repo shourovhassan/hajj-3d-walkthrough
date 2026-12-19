@@ -66,7 +66,25 @@ const STRINGS = {
   progress: { bn: 'অগ্রগতি', en: 'Progress', ar: 'التقدم' },
 };
 
-let current = localStorage.getItem('lang') || 'bn';
+const store = {
+  get: (k) => {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  set: (k, v) => {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      /* storage unavailable (private mode / sandbox) */
+    }
+  },
+};
+export { store };
+
+let current = store.get('lang') || 'bn';
 const listeners = new Set();
 
 export const getLang = () => current;
@@ -74,7 +92,7 @@ export const isRTL = () => RTL_LANGS.has(current);
 
 export function setLang(code) {
   current = code;
-  localStorage.setItem('lang', code);
+  store.set('lang', code);
   document.documentElement.lang = code;
   document.documentElement.dir = isRTL() ? 'rtl' : 'ltr';
   listeners.forEach((fn) => fn(code));

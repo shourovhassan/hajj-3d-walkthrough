@@ -4,7 +4,7 @@ import * as tawafScene from './scene/tawaf.js';
 import * as miqatScene from './scene/miqat.js';
 import * as overviewScene from './scene/overview.js';
 import { TAMATTU_STEPS, PLACES, RULINGS } from './data/tamattu-steps.js';
-import { LANGS, t, num, setLang, getLang, onLangChange } from './i18n/index.js';
+import { LANGS, t, num, setLang, getLang, onLangChange, store } from './i18n/index.js';
 
 const SCENES = { tawaf: tawafScene, miqat: miqatScene };
 const $ = (id) => document.getElementById(id);
@@ -15,8 +15,8 @@ const el = (tag, props = {}, children = []) => {
 };
 
 const STORE_KEY = 'hajj-tamattu-progress';
-const done = new Set(JSON.parse(localStorage.getItem(STORE_KEY) || '[]'));
-const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify([...done]));
+const done = new Set(JSON.parse(store.get(STORE_KEY) || '[]'));
+const saveProgress = () => store.set(STORE_KEY, JSON.stringify([...done]));
 
 let current = Math.max(0, TAMATTU_STEPS.findIndex((s) => !done.has(s.id)));
 let sceneComplete = false;
