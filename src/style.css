@@ -402,13 +402,48 @@ button {
   margin-top: 6px;
   line-height: 1.6;
 }
-.dua button {
+.dua-actions,
+.audio-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 8px;
+}
+.audio-btn {
   border: 0;
   background: var(--bg);
-  border-radius: 8px;
-  padding: 4px 10px;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+  min-height: 36px;
+}
+.audio-btn.guide {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.audio-btn.playing {
+  background: var(--accent);
+  color: white;
+}
+.audio-btn.playing::before {
+  content: '■ ';
+}
+.auto-guide {
+  font-size: 13px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.voice-note {
   font-size: 12px;
-  margin-top: 8px;
+  background: #fff7ed;
+  color: var(--warn);
+  padding: 8px 10px;
+  border-radius: 10px;
 }
 .actions {
   display: flex;
