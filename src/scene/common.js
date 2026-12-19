@@ -1,4 +1,42 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* ---------- Blender-built models (public/models/*.glb, meshopt + WebP) ---------- */
+const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const modelCache = new Map();
+
+/** Load a GLB once and hand out clones (geometry/materials stay shared). */
+export function loadModel(name) {
+  if (!modelCache.has(name)) {
+    const url = `${import.meta.env.BASE_URL}models/${name}.glb`;
+    modelCache.set(
+      name,
+      gltfLoader.loadAsync(url).then((gltf) => {
+        gltf.scene.traverse((o) => {
+          if (!o.isMesh) return;
+          o.receiveShadow = true;
+          o.castShadow = !/floor/i.test(o.name);
+          o.userData.shared = true; // never dispose cached geometry/materials with a scene
+        });
+        return gltf.scene;
+      })
+    );
+  }
+  return modelCache.get(name).then((root) => root.clone());
+}
+
+let envMap = null;
+/** Soft image-based lighting so gold/silver/marble read as metal and polish (shared, created once). */
+export function sharedEnvironment(renderer) {
+  if (!envMap) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+  }
+  return envMap;
+}
 
 export const COLORS = {
   sky: 0xbfe3f5,
@@ -100,6 +138,7 @@ export function walk(engine, person, dt, speed = 4.5) {
 
 export function disposeGroup(group) {
   group.traverse((o) => {
+    if (o.userData.shared) return;
     o.geometry?.dispose();
     const m = o.material;
     (Array.isArray(m) ? m : m ? [m] : []).forEach((x) => {

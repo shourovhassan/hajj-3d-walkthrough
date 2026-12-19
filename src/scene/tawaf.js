@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { COLORS, mat, environment, makePerson, makeLabel, walk, disposeGroup, SPEED_MULT } from './common.js';
+import { COLORS, mat, environment, makePerson, makeLabel, walk, disposeGroup, SPEED_MULT, loadModel, sharedEnvironment } from './common.js';
+// Written by blender/build_kaaba_mataf.py so gameplay matches the Blender model.
+import LAYOUT from '../data/kaaba-layout.json';
 
 /*
  * Masjid al-Haram / Mataf, stylized.
@@ -22,6 +24,21 @@ const AUTO_SPEED = 4 * SPEED_MULT;
 const toWorld = (theta, r, y = 0) => new THREE.Vector3(r * Math.cos(theta), y, -r * Math.sin(theta));
 const mapAngle = (p) => Math.atan2(-p.z, p.x);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+// Real footprint (measured sides) + Hijr Ismail ellipse from the Blender build.
+const KAABA_POLY = ['blackStone', 'iraqi', 'shami', 'yemeni'].map((k) => new THREE.Vector2(...LAYOUT.kaabaCorners[k]));
+const KAABA_EDGES = KAABA_POLY.map((a, i) => {
+  const b = KAABA_POLY[(i + 1) % 4];
+  const n = new THREE.Vector2(b.y - a.y, a.x - b.x).normalize();
+  if (n.dot(a.clone().add(b)) < 0) n.negate(); // point away from the centre
+  return { a, n };
+});
+const HJ = LAYOUT.hijr;
+const HIJR_C = new THREE.Vector2(...HJ.center);
+const HIJR_T = new THREE.Vector2(...HJ.along);
+const HIJR_N = new THREE.Vector2(...HJ.out);
+const HIJR_THETA = Math.atan2(-HIJR_C.y, HIJR_C.x);
+const HIJR_CLEAR = HIJR_C.length() + HJ.outerB + 1.5; // walk/crowd radius that keeps clear of the Hijr wall
 
 function buildKaaba(group) {
   const kaaba = new THREE.Group();
@@ -69,7 +86,7 @@ function buildKaaba(group) {
   return { nwCenter };
 }
 
-function buildMosque(group) {
+function buildMosque(group, markers) {
   // marble Mataf floor
   const mataf = new THREE.Mesh(new THREE.CircleGeometry(MATAF_R, 80), mat(COLORS.marble, { roughness: 0.4 }));
   mataf.rotation.x = -Math.PI / 2;
@@ -83,13 +100,13 @@ function buildMosque(group) {
     new THREE.MeshBasicMaterial({ color: COLORS.green, transparent: true, opacity: 0.8 })
   );
   line.rotation.x = -Math.PI / 2;
-  line.position.set((MATAF_R + HALF_DIAG) / 2, 0.03, 0);
-  group.add(line);
+  line.position.set((MATAF_R + HALF_DIAG) / 2, 0.04, 0);
+  markers.add(line);
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 12), new THREE.MeshBasicMaterial({ color: COLORS.green }));
   lamp.position.set(MATAF_R + 3, 6, 0);
   const lampLight = new THREE.PointLight(COLORS.green, 30, 25);
   lampLight.position.copy(lamp.position);
-  group.add(lamp, lampLight);
+  markers.add(lamp, lampLight);
 
   // Arcades (riwaq) ring with columns + minarets.
   const colGeo = new THREE.CylinderGeometry(0.6, 0.6, 9, 10);
@@ -151,7 +168,7 @@ function buildCrowd(group, count = 160) {
     agents.forEach((a, i) => {
       a.theta += (a.speed / a.r) * dt; // counter-clockwise
       // keep agents outside the Hijr Ismail bulge
-      const r = Math.abs(wrap(a.theta - Math.PI * 0.75)) < 0.7 ? Math.max(a.r, K / 2 + HIJR_R + 1.5) : a.r;
+      const r = Math.abs(wrap(a.theta - HIJR_THETA)) < 0.8 ? Math.max(a.r, HIJR_CLEAR) : a.r;
       const p = toWorld(a.theta, r);
       crowd.setMatrixAt(i, m4.makeTranslation(p.x, 0, p.z));
     });
@@ -160,23 +177,36 @@ function buildCrowd(group, count = 160) {
 }
 
 /** Push the player out of the Kaaba and the Hijr Ismail. */
-function collide(p, nwCenter) {
-  // Kaaba in its local (rotated) frame
-  const c = Math.cos(-Math.PI / 4);
-  const s = Math.sin(-Math.PI / 4);
-  const lx = p.x * c - p.z * s;
-  const lz = p.x * s + p.z * c;
-  const lim = K / 2 + 1.2;
-  if (Math.abs(lx) < lim && Math.abs(lz) < lim) {
-    const k = lim / Math.max(Math.abs(lx), Math.abs(lz));
-    p.x *= k;
-    p.z *= k;
+function collide(p) {
+  // Kaaba: real (slightly irregular) quadrilateral, grown by a 1 m margin (Shadharwan + body).
+  const q = new THREE.Vector2(p.x, p.z);
+  let best = -Infinity;
+  let bestN = null;
+  for (const { a, n } of KAABA_EDGES) {
+    const dist = q.clone().sub(a).dot(n);
+    if (dist > best) {
+      best = dist;
+      bestN = n;
+    }
   }
-  const d = new THREE.Vector2(p.x - nwCenter.x, p.z - nwCenter.z);
-  if (d.length() < HIJR_R + 1) {
-    d.setLength(HIJR_R + 1);
-    p.x = nwCenter.x + d.x;
-    p.z = nwCenter.z + d.y;
+  const margin = 1.0;
+  if (best < margin) {
+    p.x += bestN.x * (margin - best);
+    p.z += bestN.y * (margin - best);
+  }
+  // Hijr Ismail: D-shaped wall = half-ellipse in front of the north-west face.
+  const rel = new THREE.Vector2(p.x, p.z).sub(HIJR_C);
+  const u = rel.dot(HIJR_T);
+  const v = rel.dot(HIJR_N);
+  const A = HJ.outerA + 0.5;
+  const B = HJ.outerB + 0.5;
+  const e = (u / A) ** 2 + (v / B) ** 2;
+  if (v > 0 && e < 1) {
+    const k = 1 / Math.sqrt(Math.max(e, 1e-4));
+    const nu = u * k;
+    const nv = v * k;
+    p.x = HIJR_C.x + HIJR_T.x * nu + HIJR_N.x * nv;
+    p.z = HIJR_C.y + HIJR_T.y * nu + HIJR_N.y * nv;
   }
   const r = Math.hypot(p.x, p.z);
   if (r > MATAF_R + 3) {
@@ -188,14 +218,29 @@ function collide(p, nwCenter) {
 export function create({ engine, hud, t, step, onComplete }) {
   const group = new THREE.Group();
   const env = environment(group);
-  const { nwCenter } = buildKaaba(group);
-  buildMosque(group);
+  // Simple procedural stand-in, shown until the Blender model (public/models/kaaba_mataf.glb) has loaded.
+  const placeholder = new THREE.Group();
+  buildKaaba(placeholder);
+  buildMosque(placeholder, group);
+  group.add(placeholder);
+  let disposed = false;
+  loadModel('kaaba_mataf')
+    .then((model) => {
+      if (disposed) return;
+      model.position.y = 0.02; // sit just above the shared sand floor
+      group.add(model);
+      group.remove(placeholder);
+      disposeGroup(placeholder);
+    })
+    .catch((err) => console.warn('Kaaba model failed to load, keeping the simple version', err));
+  engine.scene.environment = sharedEnvironment(engine.renderer);
+  engine.scene.environmentIntensity = 0.45;
   const updateCrowd = buildCrowd(group);
 
   const labels = [
     [t({ bn: 'হাজরে আসওয়াদ', en: 'Black Stone', ar: 'الحجر الأسود' }), toWorld(0, HALF_DIAG + 1.5, 4)],
     [t({ bn: 'রুকনে ইয়ামানি', en: 'Yemeni Corner', ar: 'الركن اليماني' }), toWorld(-Math.PI / 2, HALF_DIAG + 1.5, 4)],
-    [t({ bn: 'হিজরে ইসমাইল', en: 'Hijr Ismail', ar: 'حِجر إسماعيل' }), toWorld(Math.PI * 0.75, K / 2 + HIJR_R + 1, 3)],
+    [t({ bn: 'হিজরে ইসমাইল', en: 'Hijr Ismail', ar: 'حِجر إسماعيل' }), toWorld(HIJR_THETA, HIJR_C.length() + HJ.outerB * 0.55, 3)],
     [t({ bn: 'মাকামে ইবরাহিম', en: 'Maqam Ibrahim', ar: 'مقام إبراهيم' }), toWorld(MAQAM_ANGLE, MAQAM_R, 4)],
   ];
   labels.forEach(([text, pos]) => {
@@ -256,14 +301,14 @@ export function create({ engine, hud, t, step, onComplete }) {
       } else {
         const th = mapAngle(player.position);
         const r = Math.max(Math.hypot(player.position.x, player.position.z), HALF_DIAG + 4.5);
-        const next = toWorld(th + (AUTO_SPEED / r) * dt, Math.abs(wrap(th - Math.PI * 0.75)) < 0.75 ? Math.max(r, K / 2 + HIJR_R + 2.5) : r);
+        const next = toWorld(th + (AUTO_SPEED / r) * dt, Math.abs(wrap(th - HIJR_THETA)) < 0.85 ? Math.max(r, HIJR_CLEAR + 1) : r);
         const dir = next.clone().sub(player.position);
         player.position.copy(next);
         player.rotation.y = Math.atan2(dir.x, dir.z);
       }
       moved = true;
     }
-    collide(player.position, nwCenter);
+    collide(player.position);
     engine.follow(player.position);
     if (!moved || state.done) return;
 
@@ -320,6 +365,8 @@ export function create({ engine, hud, t, step, onComplete }) {
     update,
     dispose() {
       hud.setAutoWalk(null);
+      disposed = true;
+      engine.scene.environment = null;
       disposeGroup(group);
     },
   };
