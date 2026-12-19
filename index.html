@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="bn" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hajj Training 3D</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Noto+Naskh+Arabic:wght@400;600&family=Noto+Sans+Bengali:wght@400;600;700&family=Inter:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">🕋</span>
+        <div>
+          <h1 id="app-title"></h1>
+          <small id="app-sub"></small>
+        </div>
+      </div>
+      <div class="progress"><div class="bar"><span id="progress-fill"></span></div><small id="progress-text"></small></div>
+      <nav id="lang-switch" class="langs"></nav>
+    </header>
+    <main class="layout">
+      <aside id="steps" class="steps"></aside>
+      <section id="stage" class="stage">
+        <div id="hud-counter" class="hud-counter"></div>
+        <div id="hud-hint" class="hud-hint"></div>
+        <div id="hud-toast" class="hud-toast"></div>
+        <div id="hud-tasks" class="hud-tasks"></div>
+        <div class="pad" id="pad">
+          <button data-key="KeyW" aria-label="forward">▲</button>
+          <button data-key="KeyA" aria-label="left">◀</button>
+          <button data-key="KeyS" aria-label="back">▼</button>
+          <button data-key="KeyD" aria-label="right">▶</button>
+        </div>
+        <button id="auto-walk" class="auto-walk" hidden></button>
+        <small id="controls-help" class="controls-help"></small>
+      </section>
+      <article id="panel" class="panel"></article>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
