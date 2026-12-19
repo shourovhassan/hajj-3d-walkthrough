@@ -7,6 +7,7 @@ import * as saiScene from './scene/sai.js';
 import * as jamaratScene from './scene/jamarat.js';
 import { TAMATTU_STEPS, PLACES, RULINGS } from './data/tamattu-steps.js';
 import { LANGS, t, num, setLang, getLang, onLangChange, store } from './i18n/index.js';
+import * as audio from './audio.js';
 
 const SCENES = { tawaf: tawafScene, miqat: miqatScene, sai: saiScene, jamarat: jamaratScene, station: overviewScene };
 const $ = (id) => document.getElementById(id);
@@ -128,13 +129,31 @@ function renderSteps() {
   $('steps').replaceChildren(...list);
 }
 
-function speak(text) {
-  if (!('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'ar-SA';
-  u.rate = 0.8;
-  speechSynthesis.speak(u);
+/* ───────── audio: dua recitation + spoken step guide ───────── */
+let autoGuide = store.get('auto-guide') === '1';
+
+/** Toggle-able play button: shows ■ while its own audio runs. */
+function audioButton(label, parts, cls = '') {
+  const btn = el('button', { className: `audio-btn ${cls}`, textContent: label });
+  btn.addEventListener('click', () => {
+    if (btn.classList.contains('playing')) return audio.stop();
+    document.querySelectorAll('.audio-btn.playing').forEach((b) => b.classList.remove('playing'));
+    btn.classList.add('playing');
+    audio.play(parts(), () => btn.classList.remove('playing'));
+  });
+  return btn;
+}
+
+function guideParts(s) {
+  const lang = getLang();
+  return [{ text: [t(s.title), t(s.summary), ...t(s.instructions)], lang }];
+}
+
+function voiceNotice() {
+  const lang = getLang();
+  const missing = ['ar', lang].filter((l, i, a) => a.indexOf(l) === i && !audio.canSpeak(l));
+  if (!missing.length) return null;
+  return el('p', { className: 'voice-note', textContent: t('noVoice') });
 }
 
 function renderPanel() {
@@ -148,6 +167,22 @@ function renderPanel() {
       ...(dayLabel(s) ? [el('span', { className: 'badge', textContent: dayLabel(s) })] : []),
     ]),
     el('h2', { textContent: `${num(current + 1)}. ${t(s.title)}` }),
+    el('div', { className: 'audio-row' }, [
+      audioButton(t('listenGuide'), () => guideParts(s), 'guide'),
+      (() => {
+        const lab = el('label', { className: 'auto-guide' });
+        const box = el('input', { type: 'checkbox', id: 'auto-guide', checked: autoGuide });
+        box.addEventListener('change', () => {
+          autoGuide = box.checked;
+          store.set('auto-guide', autoGuide ? '1' : '0');
+          if (autoGuide) audio.play(guideParts(s));
+          else audio.stop();
+        });
+        lab.append(box, ' ', t('autoGuide'));
+        return lab;
+      })(),
+    ]),
+    ...[voiceNotice()].filter(Boolean),
     el('p', { className: 'summary', textContent: t(s.summary) }),
     el('h4', { textContent: t('howTo') }),
     el('ol', {}, t(s.instructions).map((line) => el('li', { textContent: line }))),
@@ -160,7 +195,10 @@ function renderPanel() {
           el('div', { className: 'ar', textContent: d.arabic }),
           ...(getLang() === 'ar' ? [] : [el('div', { className: 'tr', textContent: d.translit })]),
           el('div', { className: 'mn', textContent: t(d.meaning) }),
-          el('button', { textContent: t('play'), onclick: () => speak(d.arabic) }),
+          el('div', { className: 'dua-actions' }, [
+            audioButton(t('playArabic'), () => audio.duaParts(d, getLang(), { meaning: false })),
+            ...(getLang() === 'ar' ? [] : [audioButton(t('playBoth'), () => audio.duaParts(d, getLang()))]),
+          ]),
         ])
       )
     );
@@ -210,12 +248,17 @@ function loadScene() {
 }
 
 function goTo(i) {
+  audio.stop();
   current = Math.max(0, Math.min(TAMATTU_STEPS.length - 1, i));
   sceneComplete = false;
   renderAll();
   loadScene();
   $('panel').scrollTop = 0;
+  if (autoGuide) audio.play(guideParts(TAMATTU_STEPS[current]));
 }
+
+// voices load late in some browsers: refresh the "no voice" notice once they arrive
+audio.onVoicesChanged(() => renderPanel());
 
 onLangChange(() => goTo(current));
 setLang(getLang()); // applies lang/dir and triggers first render

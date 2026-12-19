@@ -21,7 +21,15 @@ const STRINGS = {
   prev: { bn: 'আগের ধাপ', en: 'Previous', ar: 'السابق' },
   duas: { bn: 'দোয়া', en: 'Duas', ar: 'الأدعية' },
   howTo: { bn: 'কী করবেন', en: 'What to do', ar: 'ماذا تفعل' },
-  play: { bn: '▶ শুনুন', en: '▶ Listen', ar: '▶ استمع' },
+  playArabic: { bn: '▶ আরবি', en: '▶ Arabic', ar: '▶ استمع' },
+  playBoth: { bn: '▶ আরবি + অর্থ', en: '▶ Arabic + meaning', ar: '▶ مع المعنى' },
+  listenGuide: { bn: '🔊 নির্দেশনা শুনুন', en: '🔊 Listen to guide', ar: '🔊 استمع للإرشاد' },
+  autoGuide: { bn: 'প্রতি ধাপে নিজে থেকে পড়ে শোনাবে', en: 'Read each step aloud automatically', ar: 'قراءة كل خطوة تلقائيًا' },
+  noVoice: {
+    bn: 'এই ব্রাউজারে বাংলা বা আরবি ভয়েস পাওয়া যায়নি। ভালো ভয়েসের জন্য Microsoft Edge বা Google Chrome ব্যবহার করুন।',
+    en: 'No Arabic or English voice found in this browser. Use Microsoft Edge or Google Chrome for good voices.',
+    ar: 'لا يتوفر صوت عربي في هذا المتصفح. استخدم Microsoft Edge أو Google Chrome.',
+  },
   sceneSoon: {
     bn: 'এই ধাপের ৩D দৃশ্য শীঘ্রই আসছে। আপাতত নিচের নির্দেশনা পড়ে "সম্পন্ন" চাপুন।',
     en: 'The 3D scene for this step is coming soon. For now, read the guide and press "Done".',
