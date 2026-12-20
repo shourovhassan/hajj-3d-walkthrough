@@ -151,28 +151,88 @@ function buildMosque(group, markers) {
   group.add(maqam);
 }
 
-function buildCrowd(group, count = 160) {
-  const geo = new THREE.CapsuleGeometry(0.3, 0.9, 4, 8);
-  geo.translate(0, 0.75, 0);
-  const crowd = new THREE.InstancedMesh(geo, mat(0xffffff), count);
-  crowd.castShadow = true;
-  const palette = [0xffffff, 0xffffff, 0xffffff, 0xf3f4f6, 0x1f2937, 0x6b7280, 0x0f766e, 0x7c3aed];
+/** ?crowd=N overrides the crowd size (handy for performance tests). */
+const CROWD_COUNT = Number(new URLSearchParams(location.search).get('crowd')) || 300;
+// Blender-built pilgrims (public/models/pilgrims.glb): mesh name -> share of the crowd.
+const PILGRIM_MIX = [
+  ['ManIhram', 0.55],
+  ['WomanBlack', 0.27],
+  ['WomanWhite', 0.18],
+];
+
+const PILGRIM_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+
+function buildCrowd(group, isDisposed, count = CROWD_COUNT) {
   const agents = [];
   for (let i = 0; i < count; i++) {
-    agents.push({ theta: Math.random() * Math.PI * 2, r: HALF_DIAG + 2.5 + Math.random() * 22, speed: 0.9 + Math.random() * 0.6 });
-    crowd.setColorAt(i, new THREE.Color(palette[i % palette.length]));
-  }
-  group.add(crowd);
-  const m4 = new THREE.Matrix4();
-  return (dt) => {
-    agents.forEach((a, i) => {
-      a.theta += (a.speed / a.r) * dt; // counter-clockwise
-      // keep agents outside the Hijr Ismail bulge
-      const r = Math.abs(wrap(a.theta - HIJR_THETA)) < 0.8 ? Math.max(a.r, HIJR_CLEAR) : a.r;
-      const p = toWorld(a.theta, r);
-      crowd.setMatrixAt(i, m4.makeTranslation(p.x, 0, p.z));
+    agents.push({
+      theta: Math.random() * Math.PI * 2,
+      r: HALF_DIAG + 2 + Math.random() * 24,
+      speed: 0.8 + Math.random() * 0.6,
+      scale: 0.92 + Math.random() * 0.16,
+      phase: Math.random() * 10,
     });
-    crowd.instanceMatrix.needsUpdate = true;
+  }
+  // Until the pilgrim models arrive, show simple capsules (one instanced draw call).
+  const geo = new THREE.CapsuleGeometry(0.3, 0.9, 4, 8);
+  geo.translate(0, 0.75, 0);
+  const capsules = new THREE.InstancedMesh(geo, mat(0xffffff), count);
+  capsules.castShadow = true;
+  group.add(capsules);
+  let meshes = [{ mesh: capsules, ids: agents.map((_, i) => i) }];
+
+  loadModel('pilgrims')
+    .then((root) => {
+      if (isDisposed()) return;
+      const material = PILGRIM_MATERIAL;
+      const byName = {};
+      root.traverse((o) => o.isMesh && (byName[o.name] = o.geometry));
+      // assign every agent a variant by the mix shares
+      const ids = PILGRIM_MIX.map(() => []);
+      agents.forEach((_, i) => {
+        let x = (i * 0.618034) % 1; // even spread, deterministic
+        let v = 0;
+        while (v < PILGRIM_MIX.length - 1 && x > PILGRIM_MIX[v][1]) x -= PILGRIM_MIX[v++][1];
+        ids[v].push(i);
+      });
+      const next = PILGRIM_MIX.map(([name], v) => {
+        const mesh = new THREE.InstancedMesh(byName[name], material, ids[v].length);
+        mesh.castShadow = true;
+        mesh.frustumCulled = false; // instances span the whole Mataf
+        mesh.userData.shared = true; // geometry/material are cached across visits
+        group.add(mesh);
+        return { mesh, ids: ids[v] };
+      });
+      group.remove(capsules);
+      capsules.dispose();
+      geo.dispose();
+      meshes = next;
+    })
+    .catch((err) => console.warn('Pilgrim models failed to load, keeping capsules', err));
+
+  const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const pos = new THREE.Vector3();
+  const scl = new THREE.Vector3();
+  let time = 0;
+  return (dt) => {
+    time += dt;
+    for (const a of agents) a.theta += (a.speed / a.r) * dt; // counter-clockwise
+    for (const { mesh, ids } of meshes) {
+      ids.forEach((i, k) => {
+        const a = agents[i];
+        // keep agents outside the Hijr Ismail bulge
+        const r = Math.abs(wrap(a.theta - HIJR_THETA)) < 0.8 ? Math.max(a.r, HIJR_CLEAR) : a.r;
+        const p = toWorld(a.theta, r);
+        const bob = Math.abs(Math.sin(time * 5.5 * a.speed + a.phase)) * 0.035;
+        pos.set(p.x, bob, p.z);
+        q.setFromAxisAngle(up, Math.atan2(-Math.sin(a.theta), -Math.cos(a.theta))); // face the walking direction
+        scl.setScalar(a.scale);
+        mesh.setMatrixAt(k, m4.compose(pos, q, scl));
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   };
 }
 
@@ -235,7 +295,7 @@ export function create({ engine, hud, t, step, onComplete }) {
     .catch((err) => console.warn('Kaaba model failed to load, keeping the simple version', err));
   engine.scene.environment = sharedEnvironment(engine.renderer);
   engine.scene.environmentIntensity = 0.45;
-  const updateCrowd = buildCrowd(group);
+  const updateCrowd = buildCrowd(group, () => disposed);
 
   const labels = [
     [t({ bn: 'হাজরে আসওয়াদ', en: 'Black Stone', ar: 'الحجر الأسود' }), toWorld(0, HALF_DIAG + 1.5, 4)],

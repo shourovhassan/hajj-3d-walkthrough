@@ -78,6 +78,7 @@ const hud = {
 
 /* ───────── on-screen movement pad (touch & mouse) ───────── */
 const engine = new Engine($('stage'));
+if (new URLSearchParams(location.search).has('debug')) window.__engine = engine; // perf checks from the console
 document.querySelectorAll('#pad button').forEach((b) => {
   const key = b.dataset.key;
   const on = (e) => {

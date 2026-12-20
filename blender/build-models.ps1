@@ -11,7 +11,11 @@ if (-not $blender) {
 & "$PSScriptRoot\render-textures.ps1"
 $flags = @('--export'); if ($Render) { $flags += '--render' }
 & $blender --background --factory-startup --python "$PSScriptRoot\build_kaaba_mataf.py" -- @flags
+& $blender --background --factory-startup --python "$PSScriptRoot\build_pilgrims.py" -- @flags
 Push-Location $root
 npx gltf-transform optimize blender/out/kaaba_mataf_raw.glb public/models/kaaba_mataf.glb `
   --compress meshopt --texture-compress webp --texture-size 2048 --simplify false
+# keep the three pilgrim variants as separate meshes (each becomes one InstancedMesh)
+npx gltf-transform optimize blender/out/pilgrims_raw.glb public/models/pilgrims.glb `
+  --compress meshopt --simplify false --join false --flatten false
 Pop-Location

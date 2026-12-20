@@ -108,7 +108,7 @@ M = {
     'shadharwan': material('Shadharwan', srgb('#ffffff'), rough=0.3, tex='marble_grey'),
     'marble': material('MatafMarble', srgb('#ffffff'), rough=0.22, tex='marble'),
     'gold': material('Gold', srgb('#d9ad48'), rough=0.28, metal=1.0),
-    'silver': material('Silver', srgb('#d6d6d6'), rough=0.22, metal=1.0),
+    'silver': material('Silver', srgb('#e4e4e2'), rough=0.38, metal=1.0),
     'black_stone': material('BlackStone', srgb('#1c1412'), rough=0.35),
     'glass': material('MaqamGlass', srgb('#dff3ff'), rough=0.05, alpha=0.35),
     'stone': material('ArcadeStone', srgb('#ffffff'), rough=0.75, tex='stone'),
@@ -383,35 +383,118 @@ def build_kaaba():
     miz.rotation_euler = (0, 0, 0)
 
     # ---- Black Stone in its silver frame, on the east corner ----
-    bis = (KAABA[0]).normalized()
-    pos = P3(KAABA[0] + bis * 0.10, 1.5)
-    bpy.ops.mesh.primitive_torus_add(major_radius=0.22, minor_radius=0.1, major_segments=24, minor_segments=8,
-                                     location=pos, rotation=(0, math.pi / 2, 0))
-    frame = bpy.context.object
-    frame.name = 'BlackStoneFrame'
-    frame.scale = (1.25, 1.0, 1.0)
-    frame.data.materials.append(M['silver'])
-    bpy.ops.object.shade_smooth()
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.21, segments=16, ring_count=8, location=pos - Vector((bis.x, bis.y, 0)) * 0.05)
-    stone = bpy.context.object
-    stone.name = 'BlackStone'
-    stone.scale = (0.45, 1.0, 1.2)
-    stone.data.materials.append(M['black_stone'])
-    bpy.ops.object.shade_smooth()
-    # silver backing plate (the larger casing)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.42, depth=0.08, location=pos - Vector((bis.x, bis.y, 0)) * 0.03,
-                                        rotation=(0, math.pi / 2, 0))
-    plate = bpy.context.object
-    plate.name = 'BlackStoneCasing'
-    plate.scale = (1.35, 1.0, 1.0)
-    plate.data.materials.append(M['silver'])
-    ang = math.atan2(bis.y, bis.x)
-    for o in (frame, stone, plate):
-        o.rotation_euler.z += ang
-        for c in o.users_collection:
-            c.objects.unlink(o)
-        COL_KAABA.objects.link(o)
+    build_black_stone()
     return kaaba
+
+
+def build_black_stone():
+    """Silver casing of the Black Stone, wrapped around the east corner like the real one:
+    an egg-shaped shell (~0.62 x 0.86 m) with a thick raised lip around an oval opening,
+    the dark stone fragments recessed inside. Centre ~1.5 m above the floor."""
+    C = KAABA[0]
+    nA = face_frame(3)[3]           # outward normal of the Yemeni->Black Stone face
+    nB = face_frame(0)[3]           # outward normal of the Black Stone->Iraqi (door) face
+    b = (nA + nB).normalized()      # corner bisector
+    half = math.acos(max(-1.0, min(1.0, nA.dot(nB)))) / 2  # half the turn between the faces (~45 deg)
+    rc = 0.06                       # small rounding of the corner under the casing (stays outside the stone edge)
+    O = C - b * (rc / math.cos(half))  # centre of the circle tangent to both faces
+    Z0 = 1.5
+
+    def wrap(u, v, d):
+        """u: arc length across the corner (- = face A side, + = face B side); v: height offset; d: lift off the wall."""
+        lim = rc * half
+        ab = math.atan2(b.y, b.x)
+        if abs(u) <= lim:
+            phi = ab + (u / rc)
+            n = v2(math.cos(phi), math.sin(phi))
+            p = O + n * rc
+        else:
+            sgn = 1 if u > 0 else -1
+            phi = ab + sgn * half
+            n = v2(math.cos(phi), math.sin(phi))
+            p0 = O + n * rc
+            t = v2(-n.y, n.x) * sgn
+            p = p0 + t * (abs(u) - lim)
+        # make sure the + side goes to face B (door face)
+        return P3(p + n * (0.03 + d), Z0 + v), n
+
+    # orientation check: +u must move towards face B
+    pa, _ = wrap(0.3, 0, 0)
+    if (Vector((pa.x, pa.y)) - C).dot(nB) < (Vector((pa.x, pa.y)) - C).dot(nA):
+        _wrap = wrap
+        wrap = lambda u, v, d: _wrap(-u, v, d)  # noqa: E731
+
+    NT, NS = 36, 10
+    inner = lambda th: (0.115 * math.cos(th), 0.15 * math.sin(th))
+    def outer(th):
+        s = math.sin(th)
+        hw = 0.25 * (1 - 0.12 * s)          # a little narrower at the top (egg shape)
+        return (hw * math.cos(th), 0.36 * s - 0.02)
+
+    def depth(s):
+        # thick rounded lip at the opening, tapering to a thin rolled edge
+        lip = math.exp(-((s - 0.07) / 0.06) ** 2) * 0.03
+        return 0.03 + 0.006 * (1 - s) + lip - 0.022 * max(0.0, (s - 0.86) / 0.14) ** 2
+
+    mb = MeshBuilder()
+    grid = []
+    for j in range(NS + 1):
+        s = j / NS
+        row = []
+        for k in range(NT):
+            th = 2 * math.pi * k / NT
+            iu, iv = inner(th)
+            ou, ov = outer(th)
+            u, v = iu + (ou - iu) * s, iv + (ov - iv) * s
+            row.append((wrap(u, v, depth(s))[0], (0.5 + u, 0.5 + v)))
+        grid.append(row)
+    # back edge (closing the shell against the wall)
+    back = [(wrap(*outer(2 * math.pi * k / NT), 0.0)[0], (0, 0)) for k in range(NT)]
+    # inner tube going into the opening (recess)
+    recess = []
+    for k in range(NT):
+        th = 2 * math.pi * k / NT
+        iu, iv = inner(th)
+        recess.append((wrap(iu * 0.93, iv * 0.93, 0.0)[0], (0.5 + iu, 0.5 + iv)))
+    rings = [recess] + grid + [back]
+    for j in range(len(rings) - 1):
+        r0, r1 = rings[j], rings[j + 1]
+        for k in range(NT):
+            k1 = (k + 1) % NT
+            mb.quad(r0[k][0], r1[k][0], r1[k1][0], r0[k1][0], r0[k][1], r1[k][1], r1[k1][1], r0[k1][1], M['silver'])
+    casing = mb.build('BlackStoneCasing', COL_KAABA, smooth=True)
+
+    # stone fragments: a recessed, lumpy dark surface inside the opening
+    sb = MeshBuilder()
+    NR = 4
+    def lump(u, v):
+        return 0.012 * math.sin(u * 61 + v * 23) * math.cos(v * 47 - u * 17) + 0.008 * math.sin(u * 140) * math.sin(v * 120)
+    pts = []
+    for j in range(NR + 1):
+        f = j / NR
+        row = []
+        for k in range(NT):
+            th = 2 * math.pi * k / NT
+            iu, iv = inner(th)
+            u, v = iu * 0.93 * f, iv * 0.93 * f
+            row.append(wrap(u, v, -0.005 + lump(u, v) + 0.02 * (1 - f))[0])
+        pts.append(row)
+    for j in range(NR):
+        for k in range(NT):
+            k1 = (k + 1) % NT
+            a, bb, c, d = pts[j][k], pts[j][k1], pts[j + 1][k1], pts[j + 1][k]
+            if j == 0:
+                sb.face([a, c, d], [(0, 0), (1, 1), (0, 1)], M['black_stone'])
+            else:
+                sb.face([a, d, c, bb], [(0, 0), (0, 1), (1, 1), (1, 0)], M['black_stone'])
+    stone = sb.build('BlackStone', COL_KAABA, smooth=True)
+    for o in (casing, stone):
+        me = o.data
+        # winding check: normals should face away from the wall
+        me.update()
+        n_avg = sum((p.normal for p in me.polygons), Vector((0, 0, 0)))
+        if Vector((n_avg.x, n_avg.y)).dot(b) < 0:
+            me.flip_normals()
 
 
 def build_hijr():
@@ -806,7 +889,7 @@ if '--render' in ARGS:
 
     # pilgrim eye level, facing the door + Black Stone corner from the north-east
     shoot('pilgrim_door', (20, 12, 1.65), (0, 0, 6), lens=24)
-    shoot('black_stone', (11, -2.5, 1.7), (5.4, 0, 2.2), lens=30)
+    shoot('black_stone', (9.9, 0.5, 1.75), (7.8, 0, 1.5), lens=42)
     shoot('aerial', (70, -60, 45), (0, 0, 4), lens=30)
     shoot('hijr_maqam', (-4, 26, 7), (-4, 4, 1.5), lens=24)
     shoot('hizam_closeup', (13, 9, 9), (4, 2, 8.6), lens=45)
